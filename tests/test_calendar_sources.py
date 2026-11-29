@@ -110,6 +110,20 @@ class SourceTests(unittest.TestCase):
 
 
 class FetchingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sunday_fetches_the_coming_week_from_both_sources(self):
+        now = datetime(2026, 11, 15, 12, tzinfo=BERLIN)
+        week = date(2026, 11, 16)
+        raw = sources.base_payload(week, now, [])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"news.json"
+            with patch.object(sources, "fetch_investing", new=AsyncMock(return_value=raw)) as primary, \
+                 patch.object(sources, "fetch_ff", new=AsyncMock(return_value=raw)) as secondary:
+                report = await sources.refresh_calendar(path, Path(directory)/"report.json", now=now)
+            self.assertEqual(report["week_start"], "2026-11-16")
+            self.assertEqual(primary.await_args.args[1], week)
+            self.assertEqual(secondary.await_args.args[1], week)
+            self.assertEqual(load_calendar(path, week, now=now)["week_start"], "2026-11-16")
+
     async def test_chunked_response_is_read_completely(self):
         async def chunks(size):
             for part in (b'[{"a":', b'1}', b']'):

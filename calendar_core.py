@@ -38,10 +38,16 @@ def next_monday(day: date) -> date:
     return monday(day) + timedelta(days=7)
 
 
-def weekly_due(now: datetime, state: dict, hour: int = 6, minute: int = 0) -> bool:
+def publication_week(day: date) -> date:
+    """Sunday announces the coming Monday; delayed Monday runs keep that same week."""
+    return next_monday(day) if day.weekday() == 6 else monday(day)
+
+
+def weekly_due(now: datetime, state: dict, hour: int = 12, minute: int = 0) -> bool:
     local = now.astimezone(BERLIN)
-    return (local.weekday() == 0 and (local.hour, local.minute) >= (hour, minute)
-            and state.get("last_sent_week") != local.date().isoformat())
+    window = ((local.weekday() == 6 and (local.hour, local.minute) >= (hour, minute))
+              or local.weekday() == 0)
+    return window and state.get("last_sent_week") != publication_week(local.date()).isoformat()
 
 
 def classify(name: str, currency: str) -> str | None:

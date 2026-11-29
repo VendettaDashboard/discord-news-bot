@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from calendar_core import (BERLIN, COUNTRIES, HEADERS, classify, load_calendar, monday,
-                           next_monday, normalize_calendar, publication_lock, render_cards, weekly_due)
+                           next_monday, normalize_calendar, publication_lock, publication_week, render_cards, weekly_due)
 from news_core import NewsError
 
 NOW = datetime(2026, 11, 13, 12, tzinfo=BERLIN)
@@ -132,17 +132,24 @@ class CalendarTests(unittest.TestCase):
         self.assertIn("68K", cards[2]["description"])
 
     def test_weekly_timing_catchup_and_duplicate_guard(self):
-        self.assertFalse(weekly_due(datetime(2026, 11, 16, 5, 59, tzinfo=BERLIN), {}))
-        self.assertTrue(weekly_due(datetime(2026, 11, 16, 6, 0, tzinfo=BERLIN), {}))
-        self.assertTrue(weekly_due(datetime(2026, 11, 16, 10, 0, tzinfo=BERLIN), {}))
-        self.assertFalse(weekly_due(datetime(2026, 11, 17, 6, 0, tzinfo=BERLIN), {}))
-        self.assertFalse(weekly_due(datetime(2026, 11, 16, 6, 0, tzinfo=BERLIN),
-                                    {"last_sent_week": "2026-11-16"}))
-        self.assertTrue(weekly_due(datetime(2026, 11, 16, 5, 0, tzinfo=timezone.utc), {}))
+        self.assertFalse(weekly_due(datetime(2026, 11, 15, 11, 59, tzinfo=BERLIN), {}))
+        self.assertTrue(weekly_due(datetime(2026, 11, 15, 12, 0, tzinfo=BERLIN), {}))
+        self.assertTrue(weekly_due(datetime(2026, 11, 15, 21, 0, tzinfo=BERLIN), {}))
+        sent = {"last_sent_week": "2026-11-16"}
+        self.assertFalse(weekly_due(datetime(2026, 11, 15, 12, 0, tzinfo=BERLIN), sent))
+        self.assertFalse(weekly_due(datetime(2026, 11, 16, 0, 5, tzinfo=BERLIN), sent))
+        self.assertTrue(weekly_due(datetime(2026, 11, 16, 0, 5, tzinfo=BERLIN), {}))
+        self.assertFalse(weekly_due(datetime(2026, 11, 17, 0, 0, tzinfo=BERLIN), {}))
+        self.assertFalse(weekly_due(datetime(2026, 11, 14, 23, 0, tzinfo=BERLIN), {}))
 
     def test_summer_time_and_year_boundary(self):
-        self.assertTrue(weekly_due(datetime(2027, 3, 29, 4, 0, tzinfo=timezone.utc), {}))
-        self.assertFalse(weekly_due(datetime(2027, 3, 29, 3, 59, tzinfo=timezone.utc), {}))
+        for day, utc_hour in ((datetime(2026, 11, 15, tzinfo=timezone.utc), 11),
+                              (datetime(2027, 3, 28, tzinfo=timezone.utc), 10),
+                              (datetime(2027, 10, 31, tzinfo=timezone.utc), 11)):
+            self.assertTrue(weekly_due(day.replace(hour=utc_hour), {}))
+            self.assertFalse(weekly_due(day.replace(hour=utc_hour-1, minute=59), {}))
+        self.assertEqual(publication_week(date(2027, 1, 3)), date(2027, 1, 4))
+        self.assertEqual(publication_week(date(2027, 1, 4)), date(2027, 1, 4))
         self.assertEqual(next_monday(date(2026, 12, 31)), date(2027, 1, 4))
         self.assertEqual(monday(date(2027, 1, 1)), date(2026, 12, 28))
 

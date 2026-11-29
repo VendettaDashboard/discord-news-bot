@@ -5,7 +5,7 @@ import json
 from datetime import datetime
 import bot
 import discord
-from calendar_core import monday, next_monday
+from calendar_core import publication_week, next_monday
 from news_core import read_state
 
 
@@ -18,7 +18,7 @@ async def run(preview: bool, refresh_existing: bool = False) -> int:
         state = read_state(bot.PREVIEW_STATE_FILE if preview else bot.STATE_FILE)
         print(result)
         now = datetime.now(bot.TIMEZONE)
-        expected = (next_monday(now.date()) if preview else monday(now.date())).isoformat()
+        expected = (next_monday(now.date()) if preview else publication_week(now.date())).isoformat()
         if (state.get("last_sent_week") != expected or not state.get("message_id")
                 or state.get("format_version") != 2 or state.get("cleanup_message_ids")):
             return 1

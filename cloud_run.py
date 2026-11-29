@@ -13,7 +13,7 @@ from pathlib import Path
 import aiohttp
 
 from calendar_core import (BERLIN, READY_SOURCE_STATUSES, load_calendar, monday,
-                           next_monday, normalize_calendar, render_week)
+                           next_monday, normalize_calendar, publication_week, render_week, weekly_due)
 from calendar_sources import refresh_calendar
 from cloud_state import GitHubState, StateError
 from news_core import NewsError, atomic_json_write, read_state
@@ -23,19 +23,18 @@ READY = READY_SOURCE_STATUSES
 
 
 def scheduled_time(now: datetime) -> bool:
-    local = now.astimezone(BERLIN)
-    return local.weekday() == 0 and (local.hour, local.minute) >= (6, 0)
+    return weekly_due(now, {})
 
 
 async def execute(mode: str, store=None, *, now: datetime | None = None, publisher=None, refresher=None) -> dict:
-    now = now or datetime.now(BERLIN)
+    now = (now or datetime.now(BERLIN)).astimezone(BERLIN)
     refresher = refresher or refresh_calendar
     if mode not in ("check", "send", "trial"):
         raise NewsError("Unbekannter Cloud-Modus.")
     if mode == "send" and not scheduled_time(now):
         return {"status": "outside_schedule"}
     slot = "preview" if mode == "trial" else "production"
-    week = next_monday(now.date()) if mode == "trial" else monday(now.date())
+    week = next_monday(now.date()) if mode == "trial" else publication_week(now.date())
     remote = await store.load() if mode != "check" else {}
     if mode != "check" and not remote and os.getenv("INITIAL_PREVIEW_STATE"):
         initial = json.loads(os.environ["INITIAL_PREVIEW_STATE"])

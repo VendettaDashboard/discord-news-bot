@@ -132,19 +132,29 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"],"checked")
         self.assertEqual(self.posts,0)
 
-    async def test_production_never_posts_outside_monday_after_six(self):
+    async def test_production_rejects_before_sunday_noon_and_after_monday(self):
         store=Store()
-        for now in (FRIDAY,datetime(2026,11,16,5,59,tzinfo=BERLIN)):
+        for now in (FRIDAY,datetime(2026,11,15,11,59,tzinfo=BERLIN),datetime(2026,11,17,0,0,tzinfo=BERLIN)):
             result=await cloud_run.execute("send",store,now=now,publisher=self.post,refresher=self.refresh)
             self.assertEqual(result["status"],"outside_schedule")
         self.assertEqual(store.loads,0)
         self.assertEqual(self.posts,0)
 
     async def test_summer_and_winter_target_use_berlin_time(self):
-        self.assertTrue(cloud_run.scheduled_time(datetime(2026,11,16,5,0,tzinfo=timezone.utc)))
-        self.assertFalse(cloud_run.scheduled_time(datetime(2026,11,16,4,59,tzinfo=timezone.utc)))
-        self.assertTrue(cloud_run.scheduled_time(datetime(2027,3,29,4,0,tzinfo=timezone.utc)))
-        self.assertFalse(cloud_run.scheduled_time(datetime(2027,3,29,3,59,tzinfo=timezone.utc)))
+        self.assertTrue(cloud_run.scheduled_time(datetime(2026,11,15,11,0,tzinfo=timezone.utc)))
+        self.assertFalse(cloud_run.scheduled_time(datetime(2026,11,15,10,59,tzinfo=timezone.utc)))
+        self.assertTrue(cloud_run.scheduled_time(datetime(2027,3,28,10,0,tzinfo=timezone.utc)))
+        self.assertFalse(cloud_run.scheduled_time(datetime(2027,3,28,9,59,tzinfo=timezone.utc)))
+
+    async def test_sunday_publishes_next_week_and_delayed_monday_does_not_repeat(self):
+        store=Store()
+        sunday=datetime(2026,11,15,12,0,tzinfo=BERLIN)
+        first=await cloud_run.execute("send",store,now=sunday,publisher=self.post,refresher=self.refresh)
+        self.assertEqual((first["status"],first["week"]),("published","2026-11-16"))
+        self.assertEqual(store.value["production"]["last_sent_week"],"2026-11-16")
+        second=await cloud_run.execute("send",store,now=MONDAY,publisher=self.post,refresher=self.refresh)
+        self.assertEqual(second["status"],"already_sent")
+        self.assertEqual((self.posts,self.refresh_calls),(1,1))
 
     async def test_allowed_fallback_can_publish_once_and_does_not_claim_two_sources(self):
         async def fallback(news,report,*,now):

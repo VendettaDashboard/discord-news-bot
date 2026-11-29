@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
-from calendar_core import monday, next_monday, normalize_calendar
+from calendar_core import publication_week, next_monday, normalize_calendar
 from news_core import NewsError, atomic_json_write
 
 ROOT = Path(__file__).resolve().parent
@@ -20,7 +20,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     now = datetime.now(ZoneInfo("Europe/Berlin"))
-    week = next_monday(now.date()) if args.preview else monday(now.date())
+    week = next_monday(now.date()) if args.preview else publication_week(now.date())
     key = "PREVIEW_FILE" if args.preview else "NEWS_FILE"
     default = "data/preview.json" if args.preview else "data/news.json"
     target = args.output or Path(os.getenv(key, default))

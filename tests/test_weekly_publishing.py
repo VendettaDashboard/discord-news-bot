@@ -39,6 +39,7 @@ class PublishingTests(unittest.IsolatedAsyncioTestCase):
         self.patches = [
             patch.object(bot, "datetime", Clock), patch.object(bot, "client", self.client),
             patch.object(bot, "LOCAL_SCHEDULE_ENABLED", True),
+            patch.object(bot, "POST_HOUR", 12), patch.object(bot, "POST_MINUTE", 0),
             patch.object(bot, "NEWS_FILE", self.root / "news.json"),
             patch.object(bot, "PREVIEW_FILE", self.root / "preview.json"),
             patch.object(bot, "STATE_FILE", self.root / "state.json"),
@@ -91,6 +92,15 @@ class PublishingTests(unittest.IsolatedAsyncioTestCase):
         await bot.publish()
         self.assertEqual(self.channel.send.await_count, 2)
 
+    async def test_sunday_production_uses_upcoming_monday_calendar(self):
+        Clock.current = datetime(2026, 11, 15, 12, tzinfo=BERLIN)
+        atomic_json_write(bot.NEWS_FILE, calendar("2026-11-16", Clock.current))
+        self.assertIn("1 Wochenkarte", await bot.publish())
+        self.assertEqual(read_state(bot.STATE_FILE)["last_sent_week"], "2026-11-16")
+        Clock.current = datetime(2026, 11, 16, 1, tzinfo=BERLIN)
+        self.assertIn("bereits", await bot.publish())
+        self.assertEqual(self.channel.send.await_count, 1)
+
     async def test_failed_post_can_be_retried(self):
         atomic_json_write(bot.PREVIEW_FILE, calendar("2026-11-16", Clock.current))
         self.channel.send.side_effect = OSError("simulierter Verbindungsabbruch")
@@ -137,7 +147,7 @@ class PublishingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Kein Versand", await bot.publish())
         self.channel.send.assert_not_awaited()
 
-    async def test_native_schedule_prepares_before_six_and_publishes_at_six(self):
+    async def test_native_schedule_prepares_sunday_and_publishes_at_noon(self):
         async def refresh(news_path, report_path, *, now):
             report = {"week_start": "2026-11-16", "checked_at": now.isoformat(), "status": "matched"}
             atomic_json_write(report_path, report)
@@ -145,17 +155,17 @@ class PublishingTests(unittest.IsolatedAsyncioTestCase):
         async def publish(**kwargs):
             atomic_json_write(bot.STATE_FILE, {"last_sent_week": "2026-11-16"})
             return "1 Wochenkarte versendet."
-        Clock.current = datetime(2026, 11, 16, 5, 40, tzinfo=BERLIN)
+        Clock.current = datetime(2026, 11, 15, 11, 40, tzinfo=BERLIN)
         with patch.object(bot, "SOURCE_REPORT_FILE", self.root / "sources.json"), \
              patch.object(bot, "refresh_calendar", new=AsyncMock(side_effect=refresh)) as refresh_mock, \
              patch.object(bot, "publish", new=AsyncMock(side_effect=publish)) as publish_mock:
             await bot.weekly_check.coro()
             refresh_mock.assert_awaited_once()
             publish_mock.assert_not_awaited()
-            Clock.current = datetime(2026, 11, 16, 5, 50, tzinfo=BERLIN)
+            Clock.current = datetime(2026, 11, 15, 11, 50, tzinfo=BERLIN)
             await bot.weekly_check.coro()
             refresh_mock.assert_awaited_once()
-            Clock.current = datetime(2026, 11, 16, 6, 0, tzinfo=BERLIN)
+            Clock.current = datetime(2026, 11, 15, 12, 0, tzinfo=BERLIN)
             await bot.weekly_check.coro()
             publish_mock.assert_awaited_once()
             await bot.weekly_check.coro()

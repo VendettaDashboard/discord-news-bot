@@ -11,7 +11,7 @@ from pathlib import Path
 import aiohttp
 
 from calendar_core import (BERLIN, COUNTRIES, READY_SOURCE_STATUSES, classify,
-                           ff_fallback_enabled, monday, normalize_calendar)
+                           ff_fallback_enabled, monday, normalize_calendar, publication_week)
 from news_core import NewsError, atomic_json_write
 
 FF_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
@@ -277,8 +277,8 @@ def compare_sources(primary: dict, secondary: dict, week: date, now: datetime) -
 
 
 async def refresh_calendar(news_path: Path, report_path: Path, *, now: datetime | None = None) -> dict:
-    now = now or datetime.now(BERLIN)
-    week = monday(now.date())
+    now = (now or datetime.now(BERLIN)).astimezone(BERLIN)
+    week = publication_week(now.date())
     report = {"week_start": week.isoformat(), "checked_at": now.isoformat(timespec="seconds"),
               "status": "blocked", "sources": {}}
     timeout = aiohttp.ClientTimeout(total=25)

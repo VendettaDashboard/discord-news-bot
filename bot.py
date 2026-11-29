@@ -1,4 +1,4 @@
-"""Woechentliche Red-Folder-News fuer Discord, Montag 06:00 Europe/Berlin."""
+"""Woechentliche Red-Folder-News fuer Discord, Sonntag 12:00 Europe/Berlin."""
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +14,7 @@ from discord.ext import tasks
 from dotenv import load_dotenv
 
 from calendar_core import (READY_SOURCE_STATUSES, load_calendar, monday, next_monday,
-                           publication_lock, render_week, weekly_due)
+                           publication_lock, publication_week, render_week, weekly_due)
 from news_core import NewsError, atomic_json_write, payload_digest, read_state
 from calendar_sources import refresh_calendar
 
@@ -41,7 +41,7 @@ GUILD_ID = positive_id("GUILD_ID", required=False)
 TIMEZONE = ZoneInfo(os.getenv("TIMEZONE", "Europe/Berlin"))
 if TIMEZONE.key != "Europe/Berlin":
     raise SystemExit("Dieser Wochenplan verwendet Europe/Berlin.")
-POST_TIME = os.getenv("POST_TIME", "06:00").strip()
+POST_TIME = os.getenv("POST_TIME", "12:00").strip()
 LOCAL_SCHEDULE_ENABLED = os.getenv("LOCAL_SCHEDULE_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 try:
     POST_HOUR, POST_MINUTE = map(int, POST_TIME.split(":"))
@@ -81,7 +81,7 @@ publish_lock = asyncio.Lock()
 async def publish(*, preview: bool = False, refresh_existing: bool = False) -> str:
     async with publish_lock:
         now = datetime.now(TIMEZONE)
-        target_week = next_monday(now.date()) if preview else monday(now.date())
+        target_week = next_monday(now.date()) if preview else publication_week(now.date())
         news_path = PREVIEW_FILE if preview else NEWS_FILE
         state_path = PREVIEW_STATE_FILE if preview else STATE_FILE
         try:
@@ -155,10 +155,12 @@ async def weekly_check() -> None:
     if not LOCAL_SCHEDULE_ENABLED:
         return
     now = datetime.now(TIMEZONE)
-    if now.weekday() != 0 or (now.hour, now.minute) < (5, 40):
+    if not ((now.weekday() == 6 and (now.hour, now.minute) >= (11, 40))
+            or now.weekday() == 0):
         return
+    week = publication_week(now.date()).isoformat()
     state = read_state(STATE_FILE)
-    if state.get("last_sent_week") == now.date().isoformat():
+    if state.get("last_sent_week") == week:
         return
     report = read_state(SOURCE_REPORT_FILE)
     try:
@@ -168,7 +170,7 @@ async def weekly_check() -> None:
         retry_due = (now - checked).total_seconds() >= 900
     except (TypeError, ValueError):
         retry_due = True
-    if report.get("week_start") != now.date().isoformat() or retry_due:
+    if report.get("week_start") != week or retry_due:
         report = await refresh_calendar(NEWS_FILE, SOURCE_REPORT_FILE, now=now)
         if report["status"] not in READY_SOURCE_STATUSES:
             logger.warning("Quellenabgleich nicht bereit: %s", report["status"])
@@ -182,7 +184,7 @@ async def before_weekly_check() -> None:
     await client.wait_until_ready()
 
 
-@tree.command(name="news_senden", description="Die geprueften Red-Folder-News dieser Woche veroeffentlichen")
+@tree.command(name="news_senden", description="Die geprueften Red-Folder-News der geplanten Woche veroeffentlichen")
 @app_commands.checks.has_permissions(manage_guild=True)
 async def news_senden(interaction: discord.Interaction) -> None:
     await interaction.response.defer(ephemeral=True, thinking=True)
@@ -201,8 +203,8 @@ async def news_probe(interaction: discord.Interaction) -> None:
 async def news_status(interaction: discord.Interaction) -> None:
     now = datetime.now(TIMEZONE)
     try:
-        payload = load_calendar(NEWS_FILE, monday(now.date()), now=now, require_crosscheck=True)
-        source = f"Ready: {len(payload['events'])} matching events for this week"
+        payload = load_calendar(NEWS_FILE, publication_week(now.date()), now=now, require_crosscheck=True)
+        source = f"Ready: {len(payload['events'])} matching events for week starting {publication_week(now.date()).isoformat()}"
     except NewsError as exc:
         source = f"Not ready: {exc}"
     state = read_state(STATE_FILE)
@@ -212,7 +214,7 @@ async def news_status(interaction: discord.Interaction) -> None:
                         for name, item in statuses.items()) or "Not checked yet"
     await interaction.response.send_message(
         f"**News:** {source}\n**Last sent:** {state.get('last_sent_at', 'Never')}"
-        f"\n**Schedule:** Monday {POST_TIME} ({TIMEZONE.key})"
+        f"\n**Schedule:** Sunday {POST_TIME} ({TIMEZONE.key})"
         f"\n**Sources:** {checks}\n**Cross-check:** {report.get('status', 'Pending')}", ephemeral=True)
 
 
@@ -233,7 +235,7 @@ async def on_tree_error(interaction: discord.Interaction, error: app_commands.Ap
 async def on_ready() -> None:
     if LOCAL_SCHEDULE_ENABLED and not weekly_check.is_running():
         weekly_check.start()
-    logger.info("Eingeloggt als %s; Zielkanal %s; Montag %s (%s)",
+    logger.info("Eingeloggt als %s; Zielkanal %s; Sonntag %s (%s)",
                 client.user, CHANNEL_ID, POST_TIME, TIMEZONE.key)
 
 
